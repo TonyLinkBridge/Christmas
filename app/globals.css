@@ -77,3 +77,5 @@
   footer{padding-bottom:max(24px,env(safe-area-inset-bottom))}
 }
 html:has(dialog[open]){overflow:hidden}
+
+.reset-button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:44px;margin-top:18px;padding:10px 12px;border:1px solid #bd6c6c55;border-radius:8px;background:transparent;color:#963f44;font-size:.875rem}.reset-button:hover:not(:disabled){background:#f8e7e2;border-color:#bd6c6c}.reset-button:disabled{opacity:.45}

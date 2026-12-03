@@ -85,6 +85,21 @@ test('public responses omit pairings and completing an exchange allows a fresh r
   assert.equal(state.members.length, 0);
   validate(transition(roster(['New A', 'New B'], state.round), 'start').state);
 });
+test('reset clears every event phase, including active turns and later rounds', () => {
+  let setup=roster(['A','B'],7);
+  setup=transition(setup,'edit',{id:setup.members[0].id,name:'A',wishlist:'Books',wishlistHtml:'<p>Books</p>'}).state;
+  const drawing=transition(setup,'start').state;
+  let active=transition(drawing,'draw',{id:drawing.members[0].id}).state;
+  let complete=structuredClone(drawing);
+  for(const member of complete.members){complete=transition(complete,'draw',{id:member.id}).state;complete=transition(complete,'finish',{id:member.id}).state;}
+  for(const state of [initialExchange(),setup,drawing,active,complete]) {
+    const before=structuredClone(state);
+    const result=transition(state,'reset');
+    assert.deepEqual(result.state,initialExchange());
+    assert.equal(result.recipient,undefined);
+    assert.deepEqual(state,before);
+  }
+});
 test('roster editing, removal and shuffling preserve member identities and wishlists', () => {
   let state = roster(['A', 'B', 'C']);
   const first = state.members[0];

@@ -64,3 +64,22 @@ test('HTTP API saves optional wishlists, persists edits and returns the matched 
  assert.equal((await post('edit',{id,name:'B',wishlist:'Changed'})).status,400);
  }finally{db.database.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('reset is persisted atomically, clears locked pairings and rejects old requests',async()=>{
+ const db=connectDatabase(':memory:');db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
+ try{
+ let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ const post=async(action,payload={})=>{const r=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await r.json();if(data.state)state=data.state;return{status:r.status,...data};};
+ for(const name of ['A','B'])assert.equal((await post('add',{name,wishlist:'Books',wishlistHtml:'<p>Books</p>'})).status,200);
+ await post('start');await post('draw',{id:state.members[0].id});
+ const oldRevision=state.revision;
+ assert.equal((await post('reset')).status,200);
+ assert.deepEqual(state,{round:1,phase:'setup',members:[],active:null,revision:oldRevision+1,total:0});
+ const saved=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ assert.deepEqual(saved,state);
+ const privateState=JSON.parse(db.database.prepare('select data from exchanges').get().data);
+ assert.deepEqual(privateState,{round:1,phase:'setup',members:[],assignments:{},active:null});
+ assert.equal((await post('add',{name:'Stale guest',revision:oldRevision})).status,409);
+ assert.equal(state.members.length,0);
+ }finally{db.database.close();}
+});

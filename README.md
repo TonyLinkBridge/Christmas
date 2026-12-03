@@ -14,6 +14,8 @@ This is a shared-device activity without individual accounts or private editing 
 
 Reloads, simultaneous requests and interrupted turns preserve saved results. Completing a turn prevents reopening it in the participant interface: note the name and wishlist before continuing. A fresh event can be started once everyone finishes. Upgrading preserves existing records and never recalculates an already-locked exchange; legacy records without a wishlist work as empty wishlists.
 
+**Reset** is available below the exchange panel and inside the match dialog. One click immediately clears all saved names, wishlists, pairings and progress and returns to round 1, without a confirmation dialog. It also clears unsaved form fields and the current reveal in that browser. The change is saved to Supabase and survives reloads. This public shared-device page has no host-only permissions: anyone who can access it can reset the event. Other open pages need a refresh; stale actions cannot restore the cleared event.
+
 ## Local use
 
 Requires Node.js 24 or newer for the built-in SQLite preview adapter.
