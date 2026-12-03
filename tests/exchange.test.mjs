@@ -59,7 +59,7 @@ test('names retain entered spelling without hardcoded aliases, while duplicates 
   for (const name of ['', ' ', null, {}, 'x'.repeat(41), 'Hidden\u200bName', 'Line\nBreak']) assert.throws(() => transition(state, 'add', { name }));
   assert.equal(normalize(' ＨＡＬＥＹ '), 'haley');
 });
-test('reload and repeated requests preserve results; active turns cannot be replaced', () => {
+test('reloads preserve matches while other participants draw independently', () => {
   let state = transition(roster(), 'start').state;
   const [first, second] = state.members, assignments = structuredClone(state.assignments);
   const drawn = transition(state, 'draw', { id: first.id });
@@ -67,14 +67,16 @@ test('reload and repeated requests preserve results; active turns cannot be repl
   const resumed = transition(state, 'draw', { id: first.id });
   assert.equal(drawn.recipient, resumed.recipient);
   assert.deepEqual(resumed.state.assignments, assignments);
-  for (const [action, payload] of [['draw', { id: second.id }], ['finish', { id: second.id }], ['start', {}], ['add', { name: 'New' }], ['edit', { id: first.id, name: first.name, wishlist: 'Changed' }], ['next', {}]]) assert.throws(() => transition(state, action, payload));
+  for (const [action, payload] of [['finish', { id: second.id }], ['start', {}], ['add', { name: 'New' }], ['edit', { id: first.id, name: first.name, wishlist: 'Changed' }], ['next', {}]]) assert.throws(() => transition(state, action, payload));
+  state = transition(state, 'draw', { id: second.id }).state;
+  assert.equal(state.members.find(m=>m.id===second.id).drawn,true);
   state = transition(state, 'finish', { id: first.id }).state;
   assert.throws(() => transition(state, 'draw', { id: first.id }));
   assert.deepEqual(state.assignments, assignments);
 });
 test('public responses omit pairings and completing an exchange allows a fresh roster', () => {
   let state = transition(roster(['A', 'B']), 'start').state;
-  assert.deepEqual(Object.keys(publicState(state)).sort(), ['active', 'members', 'phase', 'revision', 'round', 'total']);
+  assert.deepEqual(Object.keys(publicState(state)).sort(), ['active', 'eventKey', 'members', 'phase', 'revision', 'round', 'total']);
   for (const member of state.members) {
     state = transition(state, 'draw', { id: member.id }).state;
     state = transition(state, 'finish', { id: member.id }).state;

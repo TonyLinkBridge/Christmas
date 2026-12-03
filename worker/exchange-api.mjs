@@ -32,26 +32,35 @@ export default async function api(request, env) {
     if (!body || typeof body.action !== 'string' || !Number.isInteger(body.revision)) throw new Error();
   } catch { return json({error: 'Invalid request.'}, 400); }
   try {
-    const {state, revision} = await readState(db);
-    let viewer = await participant(state, token);
-    if (['edit', 'remove', 'draw', 'finish', 'result'].includes(body.action) && (!viewer || viewer.id !== body.id)) return json({error: 'Open your personal link to view or change your entry.'}, 403);
-    // The browser creates its random link before saving, so a lost response can be retried safely.
-    if (body.action === 'add' && viewer) return json({state: clientState(state, revision, viewer)});
+    const independent = ['add', 'draw', 'finish', 'result', 'host'].includes(body.action);
     const accessHash = body.action === 'add' ? await tokenHash(token) : null;
-    if (body.action === 'add' && !accessHash) return json({error: 'Open your personal link to view or change your entry.'}, 403);
-    if (body.revision !== revision) return json({error: 'The exchange changed in another window. Your page has been updated; please try again.', state: clientState(state, revision, viewer)}, 409);
-    let change;
-    try { change = transition(state, body.action, body); }
-    catch (e) { return json({error: e instanceof Error ? e.message : 'Unable to continue.'}, 400); }
-    if (body.action === 'add') {
-      viewer = change.state.members.at(-1);
-      viewer.accessHash = accessHash;
+    let eventKey;
+    for (let attempt = 0; attempt < (independent ? 16 : 1); attempt++) {
+      const {state, revision} = await readState(db);
+      const currentEventKey = state.resetMarker || 'initial';
+      if (attempt === 0) eventKey = currentEventKey;
+      if (currentEventKey !== eventKey) return json({error: 'The exchange changed in another window. Your page has been updated; please try again.', state: clientState(state, revision, await participant(state, token))}, 409);
+      let viewer = await participant(state, token);
+      if (['edit', 'remove', 'draw', 'finish', 'result', 'host'].includes(body.action) && (!viewer || viewer.id !== body.id)) return json({error: 'Open your personal link to view or change your entry.'}, 403);
+      if (['start', 'shuffle', 'next', 'reset'].includes(body.action) && !viewer?.isHost) return json({error: 'Only a host can control this exchange.'}, 403);
+      // Registration retries recover the same identity, never a second participant.
+      if (body.action === 'add' && viewer) return json({state: clientState(state, revision, viewer)});
+      if (body.action === 'add' && (body.eventKey !== undefined ? body.eventKey !== currentEventKey : attempt === 0 && body.revision !== revision)) return json({error: 'The exchange changed in another window. Your page has been updated; please try again.', state: clientState(state, revision, viewer)}, 409);
+      if (body.action === 'add' && !accessHash) return json({error: 'Open your personal link to view or change your entry.'}, 403);
+      if (!independent && body.revision !== revision) return json({error: 'The exchange changed in another window. Your page has been updated; please try again.', state: clientState(state, revision, viewer)}, 409);
+      let change;
+      try { change = transition(state, body.action, body); }
+      catch (e) { return json({error: e instanceof Error ? e.message : 'Unable to continue.'}, 400); }
+      if (body.action === 'add') {
+        viewer = change.state.members.at(-1);
+        viewer.accessHash = accessHash;
+      }
+      if (['reset', 'next'].includes(body.action)) change.state.resetMarker = crypto.randomUUID();
+      const response = () => ({state: clientState(change.state, revision + 1, viewer), ...(change.recipient ? {recipient: change.recipient, recipientWishlist: change.recipientWishlist, recipientWishlistHtml: change.recipientWishlistHtml} : {})});
+      const changes = db.save ? await db.save(change.state, revision) : (await db.prepare('UPDATE exchanges SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?').bind(JSON.stringify(change.state), ID, revision).run()).meta.changes;
+      if (changes) return json(response());
     }
-    const changes = db.save ? await db.save(change.state, revision) : (await db.prepare('UPDATE exchanges SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?').bind(JSON.stringify(change.state), ID, revision).run()).meta.changes;
-    if (!changes) {
-      const fresh = await readState(db);
-      return json({error: 'Another turn just updated the exchange. Please try again.', state: clientState(fresh.state, fresh.revision, await participant(fresh.state, token))}, 409);
-    }
-    return json({state: clientState(change.state, revision + 1, viewer), ...(change.recipient ? {recipient: change.recipient, recipientWishlist: change.recipientWishlist, recipientWishlistHtml: change.recipientWishlistHtml} : {})});
+    const fresh = await readState(db);
+    return json({error: 'Another turn just updated the exchange. Please try again.', state: clientState(fresh.state, fresh.revision, await participant(fresh.state, token))}, 409);
   } catch { return json({error: "We couldn't save your turn. Your existing draw is safe. Please try again."}, 503); }
 }

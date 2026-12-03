@@ -32,7 +32,7 @@ test('anonymous and personal GET responses expose only the allowed wishlist',asy
  try{
   const anonymous=await(await api(req(),{DB:db})).json();
   assert.equal(anonymous.viewer,null);assertNoSecrets(anonymous);
-  assert.deepEqual(Object.keys(publicState(state).members[0]).sort(),['done','hasWishlist','id','name']);
+  assert.deepEqual(Object.keys(publicState(state).members[0]).sort(),['done','hasWishlist','id','isHost','name']);
   for(let i=0;i<3;i++){
    const own=await(await api(req(null,tokens[i]),{DB:db})).json();
    assert.equal(own.viewer.id,state.members[i].id);assert.equal(own.viewer.wishlist,privateText[i]);assertNoSecrets(own,[i]);
@@ -70,12 +70,12 @@ test('registration keeps link hashes private, survives retries, and reset revoke
  const db=connectDatabase(':memory:');db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
  try{
   assert.equal((await api(req({action:'add',name:'A',wishlist:privateText[0],revision:0}),{DB:db})).status,403);
-  let response=await api(req({action:'add',name:'A',wishlist:privateText[0],revision:0},tokens[0]),{DB:db});
+  let response=await api(req({action:'add',name:'A',wishlist:privateText[0],revision:0,isHost:true},tokens[0]),{DB:db});
   let data=await response.json();assert.equal(response.status,200);assertNoSecrets(data,[0]);
-  response=await api(req({action:'add',name:'A',wishlist:privateText[0],revision:0},tokens[0]),{DB:db});
+  response=await api(req({action:'add',name:'A',wishlist:privateText[0],revision:0,isHost:true},tokens[0]),{DB:db});
   const retried=await response.json();assert.equal(response.status,200);assert.equal(retried.state.members.length,1);assert.equal(retried.state.revision,data.state.revision);
   const stored=JSON.parse(db.database.prepare('select data from exchanges').get().data);assert.equal(stored.members[0].accessHash,await tokenHash(tokens[0]));
-  await api(req({action:'reset',revision:data.state.revision}),{DB:db});
+  await api(req({action:'reset',revision:data.state.revision},tokens[0]),{DB:db});
   const cleared=await(await api(req(null,tokens[0]),{DB:db})).json();assert.equal(cleared.viewer,null);assertNoSecrets(cleared);
  }finally{db.database.close();}
 });

@@ -52,11 +52,11 @@ test('website proxy preserves API behavior and blocks cross-site writes before f
     let state=await response.json();
     const tokens={A:'a'.repeat(64),B:'b'.repeat(64)};
     for(const name of ['A','B']) {
-      response=await proxyExchange(post({action:'add',name,revision:state.revision},{'x-participant-token':tokens[name]}),fetcher);
+      response=await proxyExchange(post({action:'add',name,revision:state.revision,isHost:name==='A'},{'x-participant-token':tokens[name]}),fetcher);
       assert.equal(response.status,200);
       state=(await response.json()).state;
     }
-    response=await proxyExchange(post({action:'start',revision:state.revision}),fetcher);
+    response=await proxyExchange(post({action:'start',revision:state.revision},{'x-participant-token':tokens.A}),fetcher);
     state=(await response.json()).state;
     assert.equal(state.phase,'drawing');
     assert.equal('assignments' in state,false);
