@@ -1,0 +1,5 @@
+project_id = "galesfuiyiynbxsxzcse"
+
+[functions.secret-santa-exchange]
+verify_jwt = true
+entrypoint = "./functions/secret-santa-exchange/index.js"

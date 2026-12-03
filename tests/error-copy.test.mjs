@@ -18,7 +18,7 @@ test('name errors use the selected language and preserve the entered name', () =
 });
 
 test('every fixed API and validation error has a Chinese message', () => {
-  for (const file of ['lib/exchange.mjs', 'worker/index.js']) {
+  for (const file of ['lib/exchange.mjs', 'worker/exchange-api.mjs']) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     const messages = [...source.matchAll(/(?:throw new Error\(|error:\s*)(["'])(.*?)\1/g)];
     assert.ok(messages.length > 10);

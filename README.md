@@ -25,14 +25,20 @@ npm test
 npm run dev
 ```
 
-Open the printed loopback URL. Local data lives in `.local/exchange.sqlite`; do not delete it during an event. Tests use temporary databases and never consume the actual event. Production data lives separately in the Site’s D1 database.
+Open the printed loopback URL. The local website and Vercel API use the dedicated **Secret Santa** Supabase project (`galesfuiyiynbxsxzcse`, Singapore) in KopiCopy. Names, wishlists and locked pairings live in `public.secret_santa_exchanges`. Internet access is required. The existing `.local/exchange.sqlite` is preserved; use `SANTA_LOCAL_SQLITE=1 npm run dev` only for a separate offline event. Offline data does not sync automatically. Tests use temporary databases and never consume the actual event.
+
+The same-origin `/api/exchange` endpoint proxies to the `secret-santa-exchange` Edge Function, which runs the existing pairing logic. The database has RLS enabled and no client grants or public policies: only the function's backend key can read or write it. The checked-in project URL and legacy anon JWT identify the project and authorize function invocation; they are not administrator credentials. Function JWT verification stays enabled. No service-role or secret key is stored in the repository or sent to the browser. The application remains a shared-device event without individual accounts.
+
+Vercel detects `api/exchange.mjs` as its server endpoint; deploy the project root with the existing `vercel.json`. `supabase/config.toml`, `supabase/secret-santa.sql` and `supabase/functions/secret-santa-exchange/index.js` describe the linked backend. No Supabase SDK or extra dependency is required. Local source changes do not publish the Vercel website automatically.
 
 ## Source
 
 - `app/page.tsx` and `app/globals.css`: participant interface.
 - `lib/exchange.mjs`: server-only pairing and state transitions.
-- `worker/index.js`: HTTP API, revision-checked persistence and asset serving.
-- `drizzle/`: production schema migration and journal.
+- `worker/index.js`: API routing and asset serving; `worker/exchange-api.mjs`: shared request validation and revision checks.
+- `api/exchange.mjs` and `lib/supabase-proxy.mjs`: Vercel endpoint and same-origin proxy.
+- `supabase/`: linked project configuration, backend function and Postgres schema.
+- `drizzle/`: retained SQLite schema for isolated tests and offline use.
 - `scripts/build.mjs`: builds a self-contained Worker and migration metadata.
 - `tests/`: pairing invariants, lifecycle, persistence, concurrent requests and privacy boundary.
 

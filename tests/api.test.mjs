@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import worker from '../dist/server/index.js';
+import artifact from '../dist/server/index.js';
 import {connectDatabase} from '../scripts/sqlite-adapter.mjs';
+const worker={fetch:(request,env)=>artifact.fetch(request,{...env,LOCAL_SQLITE:true})};
 const origin='https://santa.example';
 const roster=['Candy','Kimberley','Ceci','Ck','Queenie','Haley','Tracy','Tony','Joseph','Sunnie','Janice','Tina','卡罗','Alex','Mary Ann','小明'];
 function request(body){return new Request(origin+'/api/exchange',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});}
