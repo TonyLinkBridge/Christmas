@@ -79,3 +79,5 @@
 html:has(dialog[open]){overflow:hidden}
 
 .reset-button{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:44px;margin-top:18px;padding:10px 12px;border:1px solid #bd6c6c55;border-radius:8px;background:transparent;color:#963f44;font-size:.875rem}.reset-button:hover:not(:disabled){background:#f8e7e2;border-color:#bd6c6c}.reset-button:disabled{opacity:.45}
+
+.personal-link-card{padding:14px;margin:0 0 20px;border:1px solid #d8c6b8;border-radius:8px;background:#f4ece3;overflow-wrap:anywhere}.personal-link-card>p,.personal-link-card details{font-size:.875rem;line-height:1.6;color:#7d5b4d}.personal-link-card>input{display:block;width:100%;min-width:0;font-size:16px;padding:10px;margin:10px 0;border:1px solid #d8c6b8;border-radius:6px;background:#fffdfa;color:var(--ink)}.personal-link-card>.text-button{margin-right:12px;min-height:44px}.personal-link-card summary{cursor:pointer;padding:8px 0}.personal-link-card details p{white-space:pre-wrap}

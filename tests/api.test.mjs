@@ -8,13 +8,19 @@ import {connectDatabase} from '../scripts/sqlite-adapter.mjs';
 const worker={fetch:(request,env)=>artifact.fetch(request,{...env,LOCAL_SQLITE:true})};
 const origin='https://santa.example';
 const roster=['Candy','Kimberley','Ceci','Ck','Queenie','Haley','Tracy','Tony','Joseph','Sunnie','Janice','Tina','卡罗','Alex','Mary Ann','小明'];
-function request(body){return new Request(origin+'/api/exchange',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});}
+const nameTokens=new Map(),idTokens=new Map();
+function remember(state){for(const member of state.members)if(nameTokens.has(member.name))idTokens.set(member.id,nameTokens.get(member.name));}
+function request(body){
+ let token=body?.id?idTokens.get(body.id):undefined;
+ if(body?.action==='add'){if(!nameTokens.has(body.name))nameTokens.set(body.name,Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''));token=nameTokens.get(body.name);}
+ return new Request(origin+'/api/exchange',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,...(token?{'x-participant-token':token}:{})},body:JSON.stringify(body)});
+}
 test('HTTP API persists a complete exchange, serializes concurrent draws, and starts a fresh exchange',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'santa-test-'));let db=connectDatabase(join(dir,'test.sqlite'));
  db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
  try{
  let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
- const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state)state=data.state;return{status:res.status,...data};};
+ const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state){state=data.state;remember(state);}return{status:res.status,...data};};
  assert.equal(state.members.length,0);for(const name of roster)assert.equal((await post('add',{name})).status,200);
  assert.equal((await post('start')).status,200);assert.equal(state.phase,'drawing');assert.equal(state.total,roster.length);assert.equal('assignments'in state,false);
  const revision=state.revision;
@@ -43,18 +49,18 @@ test('HTTP API saves optional wishlists, persists edits and returns the matched 
  db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
  try{
  let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
- const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state)state=data.state;return{status:res.status,...data};};
+ const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state){state=data.state;remember(state);}return{status:res.status,...data};};
  assert.equal((await post('add',{name:'A'})).status,200);
  assert.equal((await post('add',{name:'B',wishlist:'书'.repeat(500)})).status,200);
- assert.equal(state.members[1].wishlist,'书'.repeat(500));
+ assert.equal(state.viewer.wishlist,'书'.repeat(500));
  const id=state.members[1].id;
  assert.equal((await post('edit',{id,name:'B',wishlist:'x'.repeat(501)})).status,400);
  const wishlistHtml='<p><strong>Coffee</strong></p><ul><li><a href="https://example.com/gift">Gift link</a></li></ul>'+(' '.repeat(2200));
  assert.equal((await post('edit',{id,name:'B',wishlist:'Coffee\nhttps://example.com/gift\nNo perfume',wishlistHtml})).status,200);
- assert.equal(state.members[1].wishlistHtml,wishlistHtml.trim());
+ assert.equal(state.viewer.wishlistHtml,wishlistHtml.trim());
  db.database.close();db=connectDatabase(join(dir,'test.sqlite'));
- state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
- assert.equal(state.members[1].wishlist,'Coffee\nhttps://example.com/gift\nNo perfume');
+ state=await(await worker.fetch(new Request(origin+'/api/exchange',{headers:{'x-participant-token':idTokens.get(id)}}),{DB:db})).json();
+ assert.equal(state.viewer.wishlist,'Coffee\nhttps://example.com/gift\nNo perfume');
  assert.equal((await post('start')).status,200);
  const result=await post('draw',{id:state.members[0].id});
  assert.equal(result.status,200);assert.equal(result.recipient,'B');
@@ -69,12 +75,12 @@ test('reset is persisted atomically, clears locked pairings and rejects old requ
  const db=connectDatabase(':memory:');db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
  try{
  let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
- const post=async(action,payload={})=>{const r=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await r.json();if(data.state)state=data.state;return{status:r.status,...data};};
+ const post=async(action,payload={})=>{const r=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await r.json();if(data.state){state=data.state;remember(state);}return{status:r.status,...data};};
  for(const name of ['A','B'])assert.equal((await post('add',{name,wishlist:'Books',wishlistHtml:'<p>Books</p>'})).status,200);
  await post('start');await post('draw',{id:state.members[0].id});
  const oldRevision=state.revision;
  assert.equal((await post('reset')).status,200);
- assert.deepEqual(state,{round:1,phase:'setup',members:[],active:null,revision:oldRevision+1,total:0});
+ assert.deepEqual(state,{round:1,phase:'setup',members:[],active:null,revision:oldRevision+1,total:0,viewer:null});
  const saved=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
  assert.deepEqual(saved,state);
  const privateState=JSON.parse(db.database.prepare('select data from exchanges').get().data);

@@ -50,8 +50,9 @@ test('website proxy preserves API behavior and blocks cross-site writes before f
   try {
     let response=await proxyExchange(new Request(origin+'/api/exchange'),fetcher);
     let state=await response.json();
+    const tokens={A:'a'.repeat(64),B:'b'.repeat(64)};
     for(const name of ['A','B']) {
-      response=await proxyExchange(post({action:'add',name,revision:state.revision}),fetcher);
+      response=await proxyExchange(post({action:'add',name,revision:state.revision},{'x-participant-token':tokens[name]}),fetcher);
       assert.equal(response.status,200);
       state=(await response.json()).state;
     }
@@ -59,7 +60,7 @@ test('website proxy preserves API behavior and blocks cross-site writes before f
     state=(await response.json()).state;
     assert.equal(state.phase,'drawing');
     assert.equal('assignments' in state,false);
-    response=await proxyExchange(post({action:'draw',id:state.members[0].id,revision:state.revision}),fetcher);
+    response=await proxyExchange(post({action:'draw',id:state.members[0].id,revision:state.revision},{'x-participant-token':tokens.A}),fetcher);
     const result=await response.json();
     assert.equal(result.recipient,'B');
     assert.equal(response.headers.get('cache-control'),'no-store, private');
