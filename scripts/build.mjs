@@ -1,0 +1,16 @@
+import { build } from 'esbuild';
+import { readFile, writeFile, mkdir, cp } from 'node:fs/promises';
+await mkdir('work', {recursive:true});
+await mkdir('dist/server', {recursive:true});
+await mkdir('dist/.openai', {recursive:true});
+const client = await build({entryPoints:['app/client.tsx'],outfile:'work/client.js',bundle:true,minify:true,write:false,jsx:'automatic',target:['es2020'],platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},legalComments:'inline'});
+const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#34131f"><meta name="description" content="Draw a name. Find them a gift. Keep them guessing."><title>Secret Santa · Let’s swap gifts</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><noscript>Turn on JavaScript to join the gift exchange. 请开启 JavaScript，再来一起交换礼物。</noscript><script src="/app.js" defer></script></body></html>';
+const assets = {html,script:client.outputFiles.find(file=>file.path.endsWith('.js')).text,style:(await readFile('app/globals.css','utf8'))+'\n'+client.outputFiles.filter(file=>file.path.endsWith('.css')).map(file=>file.text).join('\n'),favicon:await readFile('public/favicon.svg','utf8'),music:(await readFile('public/music/LinkBridge.mp3')).toString('base64')};
+await writeFile('work/browser-assets.mjs',Object.entries(assets).map(([key,value])=>`export const ${key}=${JSON.stringify(value)};`).join('\n'));
+await build({entryPoints:['worker/index.js'],bundle:true,minify:true,outfile:'dist/server/index.js',platform:'neutral',format:'esm',target:'es2022',legalComments:'inline'});
+await cp('.openai/hosting.json','dist/.openai/hosting.json');
+await cp('drizzle','dist/.openai/drizzle',{recursive:true});
+if (/FIRST_ROUND_GROUP|assignGroup|christmas-exchange|ROSTER\s*=/.test(assets.script)) throw new Error('Server-only configuration leaked into the client bundle.');
+const artifact=await import(new URL('../dist/server/index.js?check='+Date.now(),import.meta.url));
+if(typeof artifact.default?.fetch!=='function') throw new Error('Invalid Worker artifact.');
+console.log('Built browser UI and server Worker. Private pairing logic is absent from browser JavaScript.');

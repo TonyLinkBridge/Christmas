@@ -1,0 +1,15 @@
+Current player recording: LinkBridge.mp3
+Provided by the user. Artist and license have not been confirmed.
+The file is bundled as provided, without transcoding or musical edits.
+
+Previous recording retained in the project (not used by the player):
+Jingle Bells — Kevin MacLeod (incompetech.com)
+ISRC: USUAN1100187
+Source and attribution: https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100187
+Original recording: https://incompetech.com/music/royalty-free/mp3-royaltyfree/Jingle%20Bells%203.mp3
+Licensed under Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+
+The original recording was transcoded to 128 kbps AAC in an M4A container
+for this application's built-in player. No musical edits were made.
+The previous player displayed artist, source and license links.

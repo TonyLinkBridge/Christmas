@@ -1,0 +1,15 @@
+import { createServer } from 'node:http';
+import { mkdir, readFile } from 'node:fs/promises';
+import worker from '../dist/server/index.js';
+import { connectDatabase } from './sqlite-adapter.mjs';
+import { execFile } from 'node:child_process';
+await mkdir('.local',{recursive:true});
+const db=connectDatabase('.local/exchange.sqlite');
+db.database.exec(await readFile('drizzle/0000_exchanges.sql','utf8'));
+const port=Number(process.env.PORT||4173);
+const server=createServer(async(req,res)=>{try{const chunks=[];for await(const chunk of req)chunks.push(chunk);const request=new Request(`http://127.0.0.1:${server.address().port}${req.url}`,{method:req.method,headers:req.headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(chunks)})});const response=await worker.fetch(request,{DB:db});res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(500);res.end('Unable to load page.');}});
+server.on('listening',()=>{const url=`http://127.0.0.1:${server.address().port}`;console.log(`Secret Santa is ready: ${url}\nKeep this window open during the exchange. Press Control+C to stop.\nYour progress is saved automatically.`);if(process.env.SANTA_OPEN_BROWSER==='1')execFile('/usr/bin/open',[url],()=>{});});
+server.on('error',error=>{if(error.code==='EADDRINUSE'){server.listen(0,'127.0.0.1');}else{console.error(`Unable to start: ${error.message}`);db.database.close();process.exitCode=1;}});
+server.listen(port,'127.0.0.1');
+const close=()=>server.close(()=>{db.database.close();process.exit(0);});
+process.on('SIGINT',close);process.on('SIGTERM',close);

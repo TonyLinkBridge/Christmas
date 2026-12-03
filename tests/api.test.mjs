@@ -1,0 +1,65 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import worker from '../dist/server/index.js';
+import {connectDatabase} from '../scripts/sqlite-adapter.mjs';
+const origin='https://santa.example';
+const roster=['Candy','Kimberley','Ceci','Ck','Queenie','Haley','Tracy','Tony','Joseph','Sunnie','Janice','Tina','卡罗','Alex','Mary Ann','小明'];
+function request(body){return new Request(origin+'/api/exchange',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});}
+test('HTTP API persists a complete exchange, serializes concurrent draws, and starts a fresh exchange',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'santa-test-'));let db=connectDatabase(join(dir,'test.sqlite'));
+ db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
+ try{
+ let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state)state=data.state;return{status:res.status,...data};};
+ assert.equal(state.members.length,0);for(const name of roster)assert.equal((await post('add',{name})).status,200);
+ assert.equal((await post('start')).status,200);assert.equal(state.phase,'drawing');assert.equal(state.total,roster.length);assert.equal('assignments'in state,false);
+ const revision=state.revision;
+ const concurrent=await Promise.all(state.members.slice(0,2).map(m=>worker.fetch(request({action:'draw',id:m.id,revision}),{DB:db})));
+ assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,409]);
+ const results=await Promise.all(concurrent.map(r=>r.json()));const successful=results.find(r=>r.recipient);state=successful.state;
+ db.database.close();db=connectDatabase(join(dir,'test.sqlite'));state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ assert.equal((await post('draw',{id:state.active})).recipient,successful.recipient);
+ const all={};all[state.members.find(m=>m.id===state.active).name]=successful.recipient;assert.equal((await post('finish',{id:state.active})).status,200);
+ for(const m of state.members.filter(m=>!m.done)){const result=await post('draw',{id:m.id});assert.equal(result.status,200);all[m.name]=result.recipient;await post('finish',{id:m.id});}
+ assert.equal(new Set(Object.values(all)).size,roster.length);for(const[giver,receiver]of Object.entries(all))assert.notEqual(giver,receiver);
+ assert.equal(state.phase,'complete');assert.equal((await post('draw',{id:state.members[0].id})).status,400);assert.equal((await post('next')).status,200);assert.equal(state.round,2);assert.equal(state.members.length,0);
+ }finally{db.database.close();rmSync(dir,{recursive:true,force:true});}
+});
+test('cross-origin and malformed requests fail; private configuration is absent from public assets',async()=>{
+ const db=connectDatabase(':memory:');db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
+ try{
+ const cross=new Request(origin+'/api/exchange',{method:'POST',headers:{Origin:'https://other.example','Content-Type':'application/json'},body:'{}'});assert.equal((await worker.fetch(cross,{DB:db})).status,403);assert.equal((await worker.fetch(request(null),{DB:db})).status,400);
+ const script=await(await worker.fetch(new Request(origin+'/app.js'),{DB:db})).text();for(const name of['Janice','Tracy','Haley','Tina','Carlo','卡罗'])assert.equal(script.includes(name),false);
+ assert.equal((await worker.fetch(new Request(origin+'/lib/exchange.mjs'),{DB:db})).status,404);assert.equal((await worker.fetch(new Request(origin+'/'),{DB:db})).status,200);
+ }finally{db.database.close();}
+});
+
+test('HTTP API saves optional wishlists, persists edits and returns the matched wishlist on draw', async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'santa-wishlist-'));let db=connectDatabase(join(dir,'test.sqlite'));
+ db.database.exec(readFileSync(new URL('../drizzle/0000_exchanges.sql',import.meta.url),'utf8'));
+ try{
+ let state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ const post=async(action,payload={})=>{const res=await worker.fetch(request({action,revision:state.revision,...payload}),{DB:db});const data=await res.json();if(data.state)state=data.state;return{status:res.status,...data};};
+ assert.equal((await post('add',{name:'A'})).status,200);
+ assert.equal((await post('add',{name:'B',wishlist:'书'.repeat(500)})).status,200);
+ assert.equal(state.members[1].wishlist,'书'.repeat(500));
+ const id=state.members[1].id;
+ assert.equal((await post('edit',{id,name:'B',wishlist:'x'.repeat(501)})).status,400);
+ const wishlistHtml='<p><strong>Coffee</strong></p><ul><li><a href="https://example.com/gift">Gift link</a></li></ul>'+(' '.repeat(2200));
+ assert.equal((await post('edit',{id,name:'B',wishlist:'Coffee\nhttps://example.com/gift\nNo perfume',wishlistHtml})).status,200);
+ assert.equal(state.members[1].wishlistHtml,wishlistHtml.trim());
+ db.database.close();db=connectDatabase(join(dir,'test.sqlite'));
+ state=await(await worker.fetch(new Request(origin+'/api/exchange'),{DB:db})).json();
+ assert.equal(state.members[1].wishlist,'Coffee\nhttps://example.com/gift\nNo perfume');
+ assert.equal((await post('start')).status,200);
+ const result=await post('draw',{id:state.members[0].id});
+ assert.equal(result.status,200);assert.equal(result.recipient,'B');
+ assert.equal(result.recipientWishlist,'Coffee\nhttps://example.com/gift\nNo perfume');
+ assert.equal((await post('draw',{id:state.active})).recipientWishlist,result.recipientWishlist);
+ assert.equal(result.recipientWishlistHtml,wishlistHtml.trim());
+ assert.equal((await post('edit',{id,name:'B',wishlist:'Changed'})).status,400);
+ }finally{db.database.close();rmSync(dir,{recursive:true,force:true});}
+});
